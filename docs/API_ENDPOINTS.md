@@ -159,7 +159,14 @@ Revoca el token actual de Sanctum y expira la cookie en el navegador.
 
 ---
 
-## 4. Gestión de Permisos Extra (`AccessControl`)
+## 4. Gestión de Usuarios y Permisos Extra (`AccessControl`)
+
+### `GET /api/v1/admin/users`
+Lista usuarios con paginación por cursor (`cursorPaginate(25)`) y filtros opcionales por rol o búsqueda.
+
+- **Permiso requerido:** `users.manage_permissions` o `trucks.manage_all` (`admin`, `secretaria`)
+- **Query params:** `role` (opcional, ej. `repartidor`), `search` (opcional, busca en `name` o `email`), `cursor` (opcional)
+- **Respuesta `200 OK`:** Paginación por cursor con `{ id, name, email, role, is_active }`.
 
 ### `GET /api/v1/admin/users/{user}/permissions`
 Consulta el rol, permisos directos extra y permisos efectivos de un usuario.
@@ -341,7 +348,7 @@ Lista paquetes con paginación por cursor.
   - `admin` / `secretaria`: ven todos los paquetes.
   - `repartidor`: solo ve los paquetes cargados en su camión asignado o los disponibles sin camión dentro del **mismo país donde opera su camión**.
 - **Permiso requerido:** `packages.view` o `trucks.view_assigned`
-- **Query params:** `current_country_id`, `category_id`, `status`, `cursor` (todos opcionales)
+- **Query params:** `current_country_id`, `category_id`, `status`, `search` (busca por `tracking_code`, `full_name` o `phone` de remitente/destinatario), `unassigned_to_truck=true` (solo paquetes con `truck_id IS NULL` en estado `received` o `arrived_destination_country`), `cursor` (todos opcionales)
 - **Respuesta `200 OK`:** Paginación por cursor con `tracking_code`, `weight_lb`, `weight_kg`, `rate_per_lb`, `total_price`, `current_country_id`, `status`, `category`, `origin_country`, `destination_country`, `current_country`.
 
 ### `POST /api/v1/packages`

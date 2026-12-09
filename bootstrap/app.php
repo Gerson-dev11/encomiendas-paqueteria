@@ -6,6 +6,7 @@ use App\Modules\AccessControl\Http\Middleware\RequirePermission;
 use App\Modules\Auth\Http\Middleware\AuthenticateFromSignedCookie;
 use App\Shared\Exceptions\DomainException;
 use App\Shared\Support\ApiResponse;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -23,6 +24,11 @@ return Application::configure(basePath: dirname(__DIR__))
             'auth.cookie' => AuthenticateFromSignedCookie::class,
             'permission' => RequirePermission::class,
         ]);
+
+        $middleware->prependToPriorityList(
+            before: AuthenticatesRequests::class,
+            prepend: AuthenticateFromSignedCookie::class,
+        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(function (DomainException $exception, Request $request) {

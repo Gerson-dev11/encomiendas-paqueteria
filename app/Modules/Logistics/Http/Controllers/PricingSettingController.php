@@ -10,7 +10,6 @@ use App\Modules\Logistics\Http\Requests\UpdateGlobalPriceRequest;
 use App\Modules\Logistics\Services\PricingService;
 use App\Shared\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 final class PricingSettingController
 {

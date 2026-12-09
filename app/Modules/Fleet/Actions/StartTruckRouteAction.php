@@ -38,6 +38,21 @@ final class StartTruckRouteAction
             /** @var Truck $lockedTruck */
             $lockedTruck = Truck::query()->lockForUpdate()->findOrFail($truck->id);
 
+            $hasActiveTrip = Trip::query()
+                ->where('truck_id', $lockedTruck->id)
+                ->where('type', TripType::LOCAL_DELIVERY->value)
+                ->whereIn('status', [TripStatus::INICIADO->value, TripStatus::EN_CAMINO->value])
+                ->lockForUpdate()
+                ->exists();
+
+            if ($hasActiveTrip) {
+                throw new DomainException(
+                    message: 'El camión ya tiene un viaje local activo (iniciado o en camino).',
+                    statusCode: 422,
+                    errorCode: 'TRUCK_ACTIVE_TRIP_EXISTS',
+                );
+            }
+
             $loadedCount = Package::query()
                 ->where('truck_id', $lockedTruck->id)
                 ->where('status', PackageStatus::LOADED_ON_TRUCK->value)

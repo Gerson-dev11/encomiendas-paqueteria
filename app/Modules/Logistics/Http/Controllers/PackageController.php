@@ -98,6 +98,29 @@ final class PackageController
             $query->where('status', (string) $request->query('status'));
         }
 
+        if ($request->boolean('unassigned_to_truck')) {
+            $query->whereNull('truck_id')
+                ->whereIn('status', [
+                    PackageStatus::RECEIVED->value,
+                    PackageStatus::ARRIVED_DESTINATION_COUNTRY->value,
+                ]);
+        }
+
+        $search = trim((string) $request->query('search', ''));
+        if ($search !== '') {
+            $query->where(function ($sub) use ($search): void {
+                $sub->where('tracking_code', 'like', "%{$search}%")
+                    ->orWhereHas('sender', function ($customer) use ($search): void {
+                        $customer->where('full_name', 'like', "%{$search}%")
+                            ->orWhere('phone', 'like', "%{$search}%");
+                    })
+                    ->orWhereHas('recipient', function ($customer) use ($search): void {
+                        $customer->where('full_name', 'like', "%{$search}%")
+                            ->orWhere('phone', 'like', "%{$search}%");
+                    });
+            });
+        }
+
         return ApiResponse::ok($query->orderByDesc('id')->cursorPaginate(25));
     }
 

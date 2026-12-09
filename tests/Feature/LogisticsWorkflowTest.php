@@ -22,6 +22,7 @@ final class LogisticsWorkflowTest extends TestCase
     {
         parent::setUp();
 
+        $this->withCredentials();
         $this->seed([RbacSeeder::class, LogisticsSeeder::class]);
     }
 
@@ -188,6 +189,8 @@ final class LogisticsWorkflowTest extends TestCase
             ->json('data.id');
 
         // 6. Driver 1 CANNOT access Driver 2's truck
+        auth()->forgetGuards();
+
         $this->withUnencryptedCookie($cookieName, $driver1Cookie)
             ->getJson("/api/v1/trucks/{$truck2Id}")
             ->assertForbidden()
@@ -215,6 +218,21 @@ final class LogisticsWorkflowTest extends TestCase
             ->assertJsonPath('data.status', 'iniciado')
             ->json('data.id');
 
+        // 8b. Cannot start a duplicate local_delivery trip while one is already active
+        $this->withUnencryptedCookie($cookieName, $driver1Cookie)
+            ->postJson("/api/v1/trucks/{$truck1Id}/start-route")
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'TRUCK_ACTIVE_TRIP_EXISTS');
+
+        // 8c. Filter packages by search and unassigned_to_truck=true (driver1 only sees unassigned pkg2 in US)
+        $filtered = $this->withUnencryptedCookie($cookieName, $driver1Cookie)
+            ->getJson('/api/v1/packages?unassigned_to_truck=true&search=Luis');
+
+        $filtered->assertOk();
+        $filteredItems = $filtered->json('data.data');
+        $this->assertCount(1, $filteredItems);
+        $this->assertSame($pkg2Id, $filteredItems[0]['id']);
+
         // 9. Driver 1 completes local route -> package becomes delivered
         $this->withUnencryptedCookie($cookieName, $driver1Cookie)
             ->patchJson("/api/v1/trips/{$localTripId}/status", ['status' => 'en_camino'])
@@ -228,6 +246,18 @@ final class LogisticsWorkflowTest extends TestCase
             'id' => $pkg1Id,
             'status' => 'delivered',
         ]);
+    }
+
+    public function test_database_seeder_is_idempotent(): void
+    {
+        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+
+        $this->assertSame(3, Role::query()->count());
+        $this->assertSame(2, Country::query()->count());
+        $this->assertSame(3, PackageCategory::query()->count());
+        $this->assertSame(4, User::query()->count());
+        $this->assertSame(2, \App\Modules\Fleet\Models\Truck::query()->count());
     }
 
     private function loginAndGetCookie(string $email, string $password): string

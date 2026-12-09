@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Modules\AccessControl\Http\Controllers\AdminUserController;
 use App\Modules\AccessControl\Http\Controllers\UserPermissionController;
 use App\Modules\Auth\Http\Controllers\AuthController;
 use App\Modules\Customers\Http\Controllers\CustomerController;
@@ -57,16 +58,13 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/trucks', [TruckController::class, 'store'])->name('trucks.store');
             Route::post('/trucks/{truck}/packages', [TruckController::class, 'loadPackages'])->name('trucks.load-packages');
             Route::post('/trucks/{truck}/start-route', [TruckController::class, 'startRoute'])->name('trucks.start-route');
-        });
 
-        // Admin RBAC management (assign extra permissions to any user)
-        Route::prefix('admin')
-            ->middleware('permission:users.manage_permissions')
-            ->group(function (): void {
-                Route::get('/users/{user}/permissions', [UserPermissionController::class, 'show'])
-                    ->name('admin.users.permissions.show');
-                Route::put('/users/{user}/permissions', [UserPermissionController::class, 'sync'])
-                    ->name('admin.users.permissions.sync');
-            });
+            // Admin Users & RBAC management
+            Route::get('/admin/users', [AdminUserController::class, 'index'])->name('admin.users.index');
+            Route::get('/admin/users/{user}/permissions', [UserPermissionController::class, 'show'])
+                ->name('admin.users.permissions.show');
+            Route::put('/admin/users/{user}/permissions', [UserPermissionController::class, 'sync'])
+                ->name('admin.users.permissions.sync');
+        });
     });
 });

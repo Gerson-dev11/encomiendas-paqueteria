@@ -19,6 +19,7 @@ final class AuthAndRbacTest extends TestCase
     {
         parent::setUp();
 
+        $this->withCredentials();
         $this->seed(RbacSeeder::class);
     }
 
@@ -84,6 +85,97 @@ final class AuthAndRbacTest extends TestCase
             ->assertJsonPath('code', 'INVALID_AUTH_COOKIE');
     }
 
+    public function test_tampered_cookie_is_rejected_even_when_bearer_header_is_present(): void
+    {
+        $cookieName = (string) config('security.cookie.name', 'enc_auth_token');
+
+        $response = $this->withHeader('Authorization', 'Bearer some-fake-token')
+            ->withUnencryptedCookie($cookieName, 'tampered-payload.invalid-signature')
+            ->getJson('/api/v1/auth/me');
+
+        $response->assertUnauthorized()
+            ->assertJsonPath('code', 'INVALID_AUTH_COOKIE');
+    }
+
+    public function test_require_permission_middleware_is_fail_closed_when_no_attribute_is_declared(): void
+    {
+        $adminRole = Role::query()->where('name', 'admin')->firstOrFail();
+        $hasher = app(PinPepperHasher::class);
+
+        $admin = User::query()->create([
+            'role_id' => $adminRole->id,
+            'name' => 'Admin Test',
+            'email' => 'admin.failclosed@encomiendas.test',
+            'password' => $hasher->hash('Admin1234!'),
+            'is_active' => true,
+        ]);
+
+        \Illuminate\Support\Facades\Route::middleware(['auth.cookie', 'auth:sanctum', 'permission'])
+            ->get('/api/v1/_test-unannotated', static fn () => response()->json(['ok' => true]));
+
+        $cookieName = (string) config('security.cookie.name', 'enc_auth_token');
+        $login = $this->postJson('/api/v1/auth/login', [
+            'email' => $admin->email,
+            'password' => 'Admin1234!',
+        ]);
+        $cookie = (string) $login->getCookie($cookieName, false)?->getValue();
+
+        $this->withUnencryptedCookie($cookieName, $cookie)
+            ->getJson('/api/v1/_test-unannotated')
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN');
+    }
+
+    public function test_admin_can_list_users_with_role_and_search_filters(): void
+    {
+        $driverRole = Role::query()->where('name', 'repartidor')->firstOrFail();
+        $adminRole = Role::query()->where('name', 'admin')->firstOrFail();
+        $hasher = app(PinPepperHasher::class);
+
+        $admin = User::query()->create([
+            'role_id' => $adminRole->id,
+            'name' => 'Admin Listado',
+            'email' => 'admin.list@encomiendas.test',
+            'password' => $hasher->hash('Admin1234!'),
+            'is_active' => true,
+        ]);
+
+        $driver = User::query()->create([
+            'role_id' => $driverRole->id,
+            'name' => 'Roberto Encomendista',
+            'email' => 'roberto@encomiendas.test',
+            'password' => $hasher->hash('Driver123!'),
+            'is_active' => true,
+        ]);
+
+        $cookieName = (string) config('security.cookie.name', 'enc_auth_token');
+
+        $driverCookie = (string) $this->postJson('/api/v1/auth/login', [
+            'email' => $driver->email,
+            'password' => 'Driver123!',
+        ])->getCookie($cookieName, false)?->getValue();
+
+        $this->withUnencryptedCookie($cookieName, $driverCookie)
+            ->getJson('/api/v1/admin/users')
+            ->assertForbidden();
+
+        auth()->forgetGuards();
+
+        $adminCookie = (string) $this->postJson('/api/v1/auth/login', [
+            'email' => $admin->email,
+            'password' => 'Admin1234!',
+        ])->getCookie($cookieName, false)?->getValue();
+
+        $response = $this->withUnencryptedCookie($cookieName, $adminCookie)
+            ->getJson('/api/v1/admin/users?role=repartidor&search=Roberto');
+
+        $response->assertOk();
+        $items = $response->json('data.data');
+        $this->assertCount(1, $items);
+        $this->assertSame('roberto@encomiendas.test', $items[0]['email']);
+        $this->assertSame('repartidor', $items[0]['role']);
+    }
+
     public function test_admin_can_assign_extra_permissions_to_repartidor(): void
     {
         $driverRole = Role::query()->where('name', 'repartidor')->firstOrFail();
@@ -119,6 +211,8 @@ final class AuthAndRbacTest extends TestCase
                 'permissions' => ['customers.manage'],
             ])
             ->assertForbidden();
+
+        auth()->forgetGuards();
 
         $adminLogin = $this->postJson('/api/v1/auth/login', [
             'email' => $admin->email,

@@ -1,168 +1,78 @@
-# MaxExpress PostgREST
+# Encomiendas y Paquetería — Backend API (SV → US)
 
-![Laravel](https://img.shields.io/badge/Laravel-FF2D20?style=for-the-badge&logo=laravel&logoColor=white)
-![PHP](https://img.shields.io/badge/PHP-777BB4?style=for-the-badge&logo=php&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
-![PostgREST](https://img.shields.io/badge/PostgREST-FF4F00?style=for-the-badge)
-![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white)
+Backend REST en **Laravel 11 (PHP 8.2+)** diseñado para operaciones de alto volumen de encomiendas y envíos masivos entre **El Salvador (`SV`)** y **Estados Unidos (`US`)**, con arquitectura modular limpia, seguridad endurecida y aislamiento estricto por roles y camiones.
 
 ---
 
-Aplicación web desarrollada con Laravel y PostgREST como parte de un proyecto de aprendizaje de Clean Architecture. El proyecto quedó inconcluso por decisión del cliente, pero representa un importante ejercicio de arquitectura de software.
+## Documentación Técnica
+- **Endpoints completos (request, response, permisos y errores):** [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md)
+- **Diagramas de arquitectura, flujo de seguridad y ERD:** [docs/ARCHITECTURE_DIAGRAM.md](docs/ARCHITECTURE_DIAGRAM.md) *(para verlos en VS Code instala la extensión `bierner.markdown-mermaid` y presiona `Ctrl + Shift + V`)*
 
 ---
 
-## Descripción General
+## Arquitectura y Módulos (`app/Modules/`)
 
-MaxExpress PostgREST es una aplicación web que combina Laravel como framework backend con PostgREST como capa API para interactuar con PostgreSQL. El proyecto fue desarrollado para explorar la implementación de Clean Architecture en un entorno de producción, aunque finalmente no fue completado.
+El proyecto sigue un patrón **Monolito Modular + Actions + DTOs** (controladores ultra delgados sin lógica de negocio, consultas con `select()` + `with()` + `cursorPaginate(25)`):
 
-El repositorio muestra la estructura inicial de un proyecto Laravel con integración PostgREST, incluyendo configuración de Tailwind CSS y Vite para el frontend.
-
----
-
-## Stack Tecnológico
-
-| Tecnología | Versión | Propósito |
-|------------|---------|-----------|
-| **Laravel** | - | Framework PHP para backend |
-| **PHP** | - | Lenguaje de programación |
-| **PostgreSQL** | - | Base de datos relacional |
-| **PostgREST** | - | API REST sobre PostgreSQL |
-| **Tailwind CSS** | - | Framework CSS para diseño |
-| **Vite** | - | Bundler para assets |
-| **Composer** | - | Gestor de dependencias PHP |
-| **NPM** | - | Gestor de dependencias JavaScript |
+- **`Auth`**: Registro, login, logout, `PinPepperHasher` (`HMAC-SHA256` con `AUTH_PIN_PEPPER` + `Argon2id`), `SignedCookieService` (cookie `HttpOnly` cifrada con AES y firmada con HMAC) y `AuthenticateFromSignedCookie` integrado con **Laravel Sanctum**.
+- **`AccessControl`**: RBAC con 3 roles (`admin`, `secretaria`, `repartidor`) + permisos extra asignables por usuario, caché en Redis/Cache (`PermissionResolver`) y atributo nativo de PHP 8 `#[Permission('...')]` (*fail-closed*).
+- **`Geography`**: Gestión de países (`SV`, `US`) y rutas geográficas con puntos de mapa (`latitude`, `longitude`, `sequence_order`).
+- **`Customers`**: Registro rápido de clientes (`full_name`, `phone`, `dui`, dirección, país) con búsqueda indexada.
+- **`Fleet`**: Gestión de camiones con capacidad dual (`max_weight_lb`, `max_weight_kg`, `max_packages`), aislamiento estricto del `repartidor` a su camión asignado (`TruckAccessGuard`), carga transaccional con `lockForUpdate()` e inicio de ruta local sin viajes duplicados activos.
+- **`Logistics`**: Paquetes clasificados en **`seco`**, **`frio`** y **`congelado`**, conversión automática `lb` ↔ `kg`, tarifa global por libra (`price_per_lb`) cacheada con cálculo automático de `total_price`, y viajes (`pendiente` → `iniciado` → `en_camino` → `completado`) que actualizan masivamente el `current_country_id` de los paquetes al llegar al país destino.
 
 ---
 
-## Estructura del Proyecto
+## Roles y Reglas de Acceso
 
-```
-MaxExpressPostgrest/
-├── app/                    # Código fuente de Laravel
-│   ├── Console/            # Comandos Artisan
-│   ├── Exceptions/         # Manejo de excepciones
-│   ├── Http/               # Controladores y middleware
-│   │   ├── Controllers/    # Controladores de la aplicación
-│   │   └── Middleware/     # Middleware HTTP
-│   ├── Models/             # Modelos Eloquent
-│   └── Providers/          # Proveedores de servicios
-├── bootstrap/              # Arranque de la aplicación
-├── config/                 # Configuración de Laravel
-├── database/               # Migraciones y seeds
-│   ├── migrations/         # Esquema de base de datos
-│   └── seeders/            # Datos de prueba
-├── public/                 # Archivos públicos (index.php, assets)
-├── resources/              # Vistas y assets
-│   ├── css/                # Estilos (Tailwind)
-│   ├── js/                 # JavaScript (Vite)
-│   └── views/              # Plantillas Blade
-├── routes/                 # Definición de rutas
-│   ├── api.php             # Rutas API
-│   ├── web.php             # Rutas web
-│   └── console.php         # Rutas de consola
-├── storage/                # Archivos generados
-├── tests/                  # Pruebas unitarias y de integración
-├── .env.example            # Variables de entorno de ejemplo
-├── artisan                 # CLI de Laravel
-├── composer.json           # Dependencias PHP
-├── composer.lock           # Bloqueo de dependencias PHP
-├── package.json            # Dependencias Node.js
-├── postcss.config.js       # Configuración de PostCSS
-├── tailwind.config.js      # Configuración de Tailwind
-├── vite.config.js          # Configuración de Vite
-└── ...
+| Rol | Alcance |
+|---|---|
+| **`admin`** | Acceso total al sistema, gestión de usuarios, permisos extra, tarifas, rutas, camiones, viajes y paquetes. |
+| **`secretaria`** | Mismo alcance operativo y administrativo que `admin` (rol independiente para auditoría). |
+| **`repartidor`** | Aislado únicamente a su camión y ruta asignada: puede ver su camión, ver paquetes cargables en el país de su camión, cargar paquetes respetando capacidad e iniciar/completar su ruta asignada. |
+
+> Además, `admin` / `secretaria` puede otorgar permisos adicionales directos a cualquier usuario mediante `PUT /api/v1/admin/users/{user}/permissions` con invalidación inmediata de caché.
+
+---
+
+## Instalación y Puesta en Marcha
+
+### 1. Instalar dependencias y configurar entorno
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
 ```
 
----
-
-## Clean Architecture Implementada
-
-El proyecto buscaba implementar **Clean Architecture** con la siguiente separación de capas:
-
-### 1. Capa de Presentación (Presentation)
-- **Vistas Blade**: Interfaz de usuario
-- **Controladores**: Manejo de peticiones HTTP
-- **Tailwind CSS**: Estilos y diseño
-
-### 2. Capa de Dominio (Domain)
-- **Modelos Eloquent**: Entidades y lógica de negocio
-- **Reglas de negocio**: Validaciones y comportamientos
-
-### 3. Capa de Datos (Data)
-- **Migraciones**: Estructura de base de datos
-- **PostgREST**: API REST sobre PostgreSQL
-- **Repositorios**: Abstracción de acceso a datos
-
-### 4. Capa de Infraestructura (Infrastructure)
-- **PostgreSQL**: Base de datos
-- **PostgREST**: Capa API
-- **Servicios externos**: Integraciones
-
-### Flujo de Datos Propuesto
-
-```
-Usuario (Navegador)
-       |
-       v
-Vista Blade (Tailwind CSS)
-       |
-       v
-Controlador Laravel
-       |
-       v
-Modelo / Repositorio
-       |
-       +------------------+
-       |                  |
-       v                  v
-   PostgREST          PostgreSQL
-   (API)              (Database)
+Configura las variables clave en `.env`:
+```env
+AUTH_PIN_PEPPER=tu-clave-secreta-larga-y-aleatoria
+AUTH_COOKIE_NAME=enc_auth_token
+AUTH_COOKIE_SECURE=false
+AUTH_COOKIE_SAME_SITE=lax
+CORS_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173
+DEFAULT_PRICE_PER_LB=5.00
 ```
 
----
+> En producción se recomienda `CACHE_STORE=redis`, `QUEUE_CONNECTION=redis`, `SESSION_DRIVER=redis` y `AUTH_COOKIE_SECURE=true`.
 
-## Funcionalidades Planeadas
+### 2. Migrar y poblar datos iniciales (Seeder idempotente)
+```bash
+php artisan migrate --seed
+```
 
-El proyecto estaba orientado a la gestión de expresos y envíos, con funcionalidades como:
+El seeder ([DatabaseSeeder.php](database/seeders/DatabaseSeeder.php)) es **100% idempotente** y crea roles, permisos, países (`SV`, `US`), clasificaciones (`seco`, `frio`, `congelado`), tarifa global `$5.00/lb`, rutas con coordenadas reales, camiones activos y estos usuarios de prueba:
 
-- Gestión de envíos
-- Seguimiento de paquetes
-- Administración de clientes
-- Gestión de rutas
-- Reportes y estadísticas
+| Rol | Correo | Contraseña |
+|---|---|---|
+| `admin` | `admin@encomiendas.local` | `Admin1234!` |
+| `secretaria` | `secretaria@encomiendas.local` | `Secretaria123!` |
+| `repartidor` (SV) | `repartidor.sv@encomiendas.local` | `Repartidor123!` |
+| `repartidor` (US) | `repartidor.us@encomiendas.local` | `Repartidor123!` |
 
-(Nota: El proyecto no fue completado, por lo que estas funcionalidades no están implementadas)
-
----
-
-## Aprendizajes
-
-Este proyecto, aunque inconcluso, permitió adquirir experiencia en:
-
-- **Clean Architecture**: Separación de responsabilidades y desacoplamiento
-- **Laravel**: Framework PHP para aplicaciones web
-- **PostgREST**: API REST sobre PostgreSQL
-- **Integración de tecnologías**: Laravel + PostgREST + PostgreSQL
-- **Frontend moderno**: Tailwind CSS + Vite
-- **Estructura de proyectos**: Organización según estándares de Laravel
-- **Gestión de dependencias**: Composer y NPM
-
----
-
-## Estado Actual
-
-Actualmente el proyecto:
-
-- No está completo ni desplegado
-- Fue abandonado por decisión del cliente
-- Representa un ejercicio de aprendizaje de Clean Architecture
-- El código puede descargarse y revisarse
-- Muestra la estructura inicial de un proyecto Laravel con PostgREST
-
----
-
-## Repositorio
-
-[https://github.com/Gerson-dev11/MaxExpressPostgrest](https://github.com/Gerson-dev11/MaxExpressPostgrest)
+### 3. Levantar el servidor y ejecutar pruebas
+```bash
+php artisan serve
+php artisan test
+./vendor/bin/pint --test
+```
